@@ -30,6 +30,7 @@ jobs:
         run: |
           mkdir -p site/zero
           cp -R public/zero/. site/zero/
+          cp public/zero/apk-monitor.html site/apk-monitor.html
           touch site/.nojekyll
       - name: Configure Pages
         uses: actions/configure-pages@v5
