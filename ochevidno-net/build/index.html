@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>Очевидно, нет</title>
+<style>html,body{margin:0;height:100%;background:#24163f}canvas{display:block;width:100%;height:100%;object-fit:contain}</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const W='################';
+const L=[
+{n:'Обучение',h:'Осторожно, шипы! Лучше собери монетки.',m:[W,W,'#....^^^^^^....#','#P...######...D#','#....CCCCCC....#',W,W],k:'C',t:{C:'Монетка тебя купила. Дёшево.'}},
+{n:'Жадность',h:'Дверь заперта. Возьми ключ!',m:[W,'#......K.......#','#..............#','#P............D#','#..............#','#......C.......#',W],k:'K',need:1,t:{K:'Ключ был от твоего гроба.'}},
+{n:'Выход',h:'Выход там, где считают твои неудачи.',m:['#############E##','#..............#','#..............#','#P............D#','#..............#','#..............#',W],k:'D',t:{D:'На двери написано «выход». Из жизни.'}},
+{n:'Паника',h:'БЕГИ! Через 5 секунд всё взорвётся!',m:[W,'#..............#','#..............#','#P............D#','#..............#','#..............#',W],k:'',wait:5,t:{w:'Камера заметила движение. А взрыва и не было.'}},
+{n:'Трещина',h:'Застрял? Нажми R. Это бесплатно.',m:[W,'#.........#....#','#.........B....#','#P........#..D.#','#.........G....#','#.........#....#',W],k:'B',r:1,t:{B:'Трещина была настоящая. Стена тоже.',r:'Бесплатно. Для меня.'}},
+{n:'Сохранение',h:'Наконец-то чекпоинт! Сохранись.',m:[W,'#......#.......#','#......#.......#','#P.....F......D#','#......#.......#','#..............#',W],k:'F',t:{F:'Прогресс сохранён: ты умер.'}},
+{n:'Кладбище',h:'Здесь умирали другие. Обходи черепа.',m:[W,'#...SSSS.......#','#...S..S.......#','#PSSS..S...SSSD#','#......S...S...#','#......SSSSS...#',W],k:'.',t:{'.':'Чистый пол. Слишком чистый.'}},
+{n:'Финиш',h:'Нажми ПРОБЕЛ, чтобы забрать награду.',m:[W,'#..............#','#..............#','#P............D#','#..............#','#..............#',W],k:'',fake:1,t:{s:'Пробел. Конечно же, ты его нажал.'}},
+{n:'Настоящий финиш',h:'Всё, чему ты научился, пригодится. Наверное.',m:[W,'#.....###......#','#.....BCG..K...#','#P....###.....D#','#...........F..#','#..............#',W],k:'BKF',need:1,t:{B:'Трещины всё ещё не врут. В отличие от меня.',K:'Опять ключ? Серьёзно?',F:'Ты снова поверил флажку.'}}];
+const x=document.getElementById('c').getContext('2d');
+let n=0,deaths=0,p,coin,t0,fake,msg='',mt=-1e9,flash=-1e9,done=0,start=null,end=0;
+const now=()=>performance.now();
+function load(){const l=L[n];l.m.forEach((r,y)=>{const i=r.indexOf('P');if(i>=0)p=[i,y]});coin=0;fake=!!l.fake;t0=now()}
+function beep(f,d){try{const a=beep.a||(beep.a=new AudioContext()),o=a.createOscillator(),g=a.createGain();o.type='square';o.frequency.setValueAtTime(f,a.currentTime);o.frequency.exponentialRampToValueAtTime(f/3,a.currentTime+d);g.gain.value=.08;o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(e){}}
+function die(c){deaths++;msg=L[n].t[c]||'Даже перезапуск засчитан как смерть.';mt=flash=now();beep(300,.4);load()}
+function key(e){
+ const k=e.code;if(e.preventDefault)e.preventDefault();if(e.repeat)return;
+ if(done){if(k=='Enter'){done=0;n=0;deaths=0;start=null;load()}return}
+ const l=L[n];start??=now();
+ if(k=='KeyR')return die('r');
+ if(fake&&(k=='Space'||k=='Enter'))return die('s');
+ const d={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]}[k];
+ if(!d)return;fake=false;
+ if(l.wait&&now()-t0<l.wait*1000)return die('w');
+ const a=p[0]+d[0],b=p[1]+d[1],c=l.m[b]?.[a];
+ if(!c||c=='#')return;
+ p=[a,b];
+ if(l.k.includes(c))return die(c);
+ if(c=='C'){coin=1;beep(1500,.15)}
+ if(c=='E'||(c=='D'&&(!l.need||coin))){beep(900,.3);if(++n==L.length){n--;done=1;end=now()}else{msg='';load()}}
+}
+function text(s,a,b,size,col='#fff',al='center'){x.fillStyle=col;x.font=`900 ${size}px "Trebuchet MS","Segoe UI Emoji",sans-serif`;x.textAlign=al;x.textBaseline='middle';x.fillText(s,a,b)}
+function box(a,b,w,h,c){x.fillStyle=c;x.fillRect(a,b,w,h)}
+function draw(){
+ const l=L[n];box(0,0,1920,1080,'#24163f');
+ l.m.forEach((r,y)=>[...r].forEach((c,i)=>{
+  const X=i*120,Y=120+y*120;
+  if(c=='#'||c=='G'||c=='B'){box(X,Y,120,120,'#6b4fa8');box(X,Y+104,120,16,'#4a347c');
+   if(c=='B'){x.strokeStyle='#140b28';x.lineWidth=7;x.beginPath();x.moveTo(X+70,Y);x.lineTo(X+45,Y+45);x.lineTo(X+75,Y+65);x.lineTo(X+50,Y+120);x.stroke()}return}
+  box(X,Y,120,120,(i+y)%2?'#f3e9ff':'#e6d8fa');
+  if(c=='^')for(let j=0;j<3;j++){x.fillStyle='#d7263d';x.beginPath();x.moveTo(X+10+j*35,Y+100);x.lineTo(X+27+j*35,Y+25);x.lineTo(X+44+j*35,Y+100);x.fill()}
+  if(c=='C'&&!(coin&&l.need)){x.fillStyle='#ffc21a';x.beginPath();x.arc(X+60,Y+60,34,0,7);x.fill();text('₽',X+60,Y+63,42,'#8a5a00')}
+  const em={K:'🔑',F:'🚩',S:'💀',D:'🚪'}[c];if(em)text(em,X+60,Y+66,82,'#000');
+  if(c=='D'){text(l.need&&!coin?'🔒':'ВЫХОД',X+60,Y+16,28,'#0a7a35')}
+ }));
+ const X=p[0]*120+60,Y=p[1]*120+180;
+ x.fillStyle='#ff6a3d';x.beginPath();x.arc(X,Y,42,0,7);x.fill();
+ box(X-22,Y-18,14,22,'#140b28');box(X+8,Y-18,14,22,'#140b28');
+ text(`${n+1}/${L.length}. ${l.n}`,40,60,52,'#fff','left');
+ text(`Смертей: ${deaths}`,1880,60,64,'#ffd23f','right');
+ text(l.h,960,1020,52);
+ if(l.wait){const s=Math.ceil(l.wait-(now()-t0)/1000);text(s>0?`💣 ${s}`:'Ладно, пошутил. Иди.',960,60,58,'#ff8fa3')}
+ if(now()-mt<2500){box(260,890,1400,80,'#d7263d');text(msg,960,932,42)}
+ if(now()-flash<150)box(0,0,1920,1080,'#d7263d88');
+ if(fake){box(360,300,1200,420,'#140b28ee');text('🏆 ПОБЕДА! 🏆',960,430,110,'#ffd23f');text('Нажми ПРОБЕЛ, чтобы забрать награду',960,590,48)}
+ if(done){box(0,0,1920,1080,'#140b28');text('Теперь это правда победа.',960,330,90,'#ffd23f');text(`Ты умер ${deaths} раз(а). Мы всё записали.`,960,500,60);text(`Время: ${Math.round((end-start)/1000)} сек.`,960,620,52);text('Enter — пострадать ещё раз',960,800,44)}
+}
+addEventListener('keydown',key);load();(function f(){draw();requestAnimationFrame(f)})();
+</script>
