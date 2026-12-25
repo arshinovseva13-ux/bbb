@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>БЮРО: БЕЗОПАСНО™ — ведомство против логики</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:#050e16;color:#f7f1dc;font-family:Arial,"Segoe UI",sans-serif}body{display:grid;place-items:center;touch-action:none}canvas{display:block;width:min(100vw,177.7777778vh);height:min(56.25vw,100vh);max-width:100%;max-height:100%;outline:none;background:#081521;user-select:none;touch-action:none}canvas:focus-visible{outline:none}#fallback{position:fixed;inset:0;display:grid;place-items:center;background:#081521;font-size:24px;padding:2rem;text-align:center}noscript{position:fixed;inset:0;display:grid;place-items:center;background:#081521;color:#f7f1dc;font-size:24px;padding:2rem;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="game" width="1600" height="900" tabindex="0" role="application" aria-label="БЮРО: БЕЗОПАСНО. Enter — начать, WASD или стрелки — движение, ПРОБЕЛ — действие, R — перезапуск, Escape — пауза."></canvas>
+<noscript>Для запуска игры включите JavaScript в браузере.</noscript>
+<script>
+(function(G){'use strict';
+const W=1600,H=900,F={x:56,y:147,w:1488,h:642},T=267,M=468,B=669,PR=17,SPEED=177;
+const R=(x,y,w,h)=>({x,y,w,h}), P=(x,y)=>({go:[x,y]}), A=(n=1)=>({press:n}), WAIT=t=>({wait:t}), HOLD=(x,y)=>({go:[x,y],space:true});
+const Z=(x,y,w,h,label,sub='',color='neutral')=>({x,y,w,h,label,sub,color});
+const S=(x,y,label,sub='',color='neutral')=>Z(x,y,0,0,label,sub,color);
+const O=(type,x,y,label,color='amber',more={})=>({type,x,y,label,color,...more});
+const at=(p,x,y,r=50)=>Math.hypot(p.x-x,p.y-y)<r;
+const inr=(p,r)=>p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), between=(v,a,b)=>v>=a&&v<=b;
+const coll=(p,r)=>p.x+PR>r.x&&p.x-PR<r.x+r.w&&p.y+PR>r.y&&p.y-PR<r.y+r.h;
+const gate=y=>R(799,y-80,38,160), hazard=y=>R(754,y-77,130,154), lock=(y,closed)=>closed?[gate(y)]:[];
+function barrier(x,gaps){let cur=F.y,res=[];for(const y of gaps.slice().sort((a,b)=>a-b)){if(y-80>cur)res.push(R(x,cur,38,y-80-cur));cur=y+80;}if(cur<F.y+F.h)res.push(R(x,cur,38,F.y+F.h-cur));return res}
+const names={267:'верхний',468:'средний',669:'нижний'}, pre=y=>[P(315,y),P(488,y)], post=y=>[P(1110,y),P(1290,y),P(1482,M)], cross=y=>[P(700,y),P(946,y)];
+const levels=[];
+function add(l){l.id=levels.length+1;l.accent=['mint','gold','pink','violet','cyan','blue'][(l.id-1)%6];l.walls=[...barrier(410,[l.g1]),...barrier(799,l.gaps),...barrier(1195,[l.g3]),...(l.extra||[])];l.signs=l.signs||[];l.zones=l.zones||[];l.objects=l.objects||[];l.safe=[...pre(l.g1),...l.route,...post(l.g3)];l.bad=[...pre(l.g1),...(l.bad||[])];levels.push(l)}
+const actionAt=(g,x,y,r=66)=>g.input.pressed&&at(g.p,x,y,r);
+function flag(g,k,caption){if(!g.state[k]){g.state[k]=true;g.note(caption||'Доступ разрешён');g.sound('ok')}}
+const die=(g,cond,why,tip)=>{if(cond)g.die(why,tip)};
+class Game{
+ constructor(opts={}){this.onEvent=opts.onEvent||(()=>{});this.mode='title';this.idx=0;this.deaths=0;this.totalTime=0;this.anim=0;this.lastDeath=null;this.split=[];this.input={};this.enter(false)}
+ get level(){return levels[this.idx]}
+ get walls(){return [...this.level.walls,...(this.level.dynamic?this.level.dynamic(this):[])]}
+ start(){this.deaths=0;this.totalTime=0;this.idx=0;this.split=[];this.lastDeath=null;this.mode='play';this.enter(false);this.sound('start')}
+ enter(announce=true){this.p={x:113,y:M};this.prev={...this.p};this.state={};this.roomTime=0;this.motion=0;this.respawn=0;this.effects=[];this.message=announce?'ЧЕКПОИНТ '+String(this.idx+1).padStart(2,'0')+' — готово.':'';this.messageTime=announce?1.5:0;if(announce)this.sound('checkpoint')}
+ note(s){this.message=s;this.messageTime=3.0}
+ sound(name){this.onEvent({type:'sound',name})}
+ fx(type,x,y){this.effects.push({type,x,y,t:0})}
+ die(why,tip){if(this.mode!=='play'||this.respawn>0)return;this.deaths++;const {x,y}=this.p;this.lastDeath={why,tip,idx:this.idx,age:0,x,y};this.onEvent({type:'death',why,tip,deaths:this.deaths,level:this.idx+1});this.enter(false);this.respawn=.23;this.fx('death',x,y);this.sound('death')}
+ reset(){if(this.mode==='play')this.die('Самообслуживание. Хорошая инициатива.','Комната перезапущена клавишей R.')}
+ next(){this.split.push({level:this.idx+1,time:this.roomTime,deaths:this.deaths});this.onEvent({type:'pass',level:this.idx+1,time:this.roomTime});if(this.idx===levels.length-1){this.mode='win';this.sound('win');return}this.idx++;this.lastDeath=null;this.enter(true)}
+ moveAxis(dx,dy,walls){if(dx){this.p.x=clamp(this.p.x+dx,F.x+PR,F.x+F.w-PR);for(const r of walls)if(coll(this.p,r))this.p.x=dx>0?r.x-PR:r.x+r.w+PR}if(dy){this.p.y=clamp(this.p.y+dy,F.y+PR,F.y+F.h-PR);for(const r of walls)if(coll(this.p,r))this.p.y=dy>0?r.y-PR:r.y+r.h+PR}}
+ step(dt,input={}){dt=clamp(dt,0,.0334);this.anim+=dt;for(const e of this.effects)e.t+=dt;this.effects=this.effects.filter(e=>e.t<1.6);if(this.messageTime>0)this.messageTime-=dt;if(this.lastDeath)this.lastDeath.age+=dt;if(this.mode!=='play')return;this.totalTime+=dt;if(this.respawn>0){this.respawn=Math.max(0,this.respawn-dt);return}this.roomTime+=dt;this.input={x:0,y:0,action:false,pressed:false,arrowMove:false,pointerMoved:false,pointer:{x:-1,y:-1},...input};this.prev={...this.p};let dx=this.input.x,dy=this.input.y,d=Math.hypot(dx,dy);if(d>1){dx/=d;dy/=d}let m={x:dx,y:dy};if(this.level.transform)m=this.level.transform(this,m);const f=this.level.force?this.level.force(this):null;this.moveAxis((m.x*SPEED+(f?f.x:0))*dt,(m.y*SPEED+(f?f.y:0))*dt,this.walls);this.motion=Math.hypot(this.p.x-this.prev.x,this.p.y-this.prev.y)/Math.max(dt,.00001);if(Math.hypot(m.x,m.y)>.05)this.face={x:m.x,y:m.y};const deaths=this.deaths;if(this.level.tick)this.level.tick(this,dt);if(this.deaths!==deaths)return;if(this.p.x>=1456&&Math.abs(this.p.y-M)<66)this.next()}
+}
+const Core={W,H,FIELD:F,TOP:T,MID:M,BOT:B,PLAYERR:PR,SPEED,levels,Game,inr,at,clamp,names,gate,add,R,P,A,WAIT,HOLD,Z,S,O,between,hazard,lock,actionAt,flag,die,cross,pre,post};
+G.RageCore=Core;if(typeof module!=='undefined'&&module.exports)module.exports=Core;
+})(typeof globalThis!=='undefined'?globalThis:this);
+
+</script>
+<script>
+(function(G){'use strict';
+const C=G.RageCore||(typeof require==='function'&&require('./core.js'));
+const {TOP:T,MID:M,BOT:B,add,R,P,A,WAIT,HOLD,Z,S,O,at,inr,clamp,between,hazard,lock,actionAt,flag,die,cross}=C;
+const room=(name,tag,g1,gaps,g3,briefing,zones,signs,objects,route,bad,tick,solution,extra={})=>add({name,tag,g1,gaps,g3,briefing,zones,signs,objects,route,bad,tick,solution,...extra});
+room('Испытательный срок','ЦВЕТОВАЯ ПОЛИТИКА',T,[T,B],T,'Соблюдайте цветовую маркировку. Не усложняйте.',
+ [Z(752,187,130,160,'КОРОЧЕ','КРАСНАЯ ЗОНА','red'),Z(752,589,130,160,'ЗЕЛЁНЫЙ','ПРОХОД','green')],
+ [S(600,214,'СОКРАТИМ ПУТЬ?','Осталось три метра','amber'),S(603,731,'ДОБРО ПОЖАЛОВАТЬ','Дальняя дверь','green')],[],cross(B),cross(T),
+ g=>die(g,inr(g.p,hazard(T)),'Срезал путь. Теперь срезали тебя.','Красный коврик здесь действительно опасен. Иди через нижний зелёный.'),
+ 'Не срезай по верхней красной двери. Пройди нижнюю зелёную дверь.');
+room('Правила обновлены','ЦВЕТОВАЯ ПОЛИТИКА • НОВАЯ РЕДАКЦИЯ',T,[T,B],B,'Зелёный всегда означает безопасность. Всегда. Наверное.',
+ [Z(752,187,130,160,'БЕЗОПАСНО','100% ГАРАНТИЯ','green'),Z(752,589,130,160,'ОПАСНО','НЕ РЕКОМЕНДУЕМ','red')],
+ [S(605,214,'ЗЕЛЁНЫЙ = ДА','Мы же уже объясняли','green'),S(602,733,'НЕ ХОДИ СЮДА','Слишком спокойно','red')],[],cross(B),cross(T),
+ g=>die(g,inr(g.p,hazard(T)),'Гарантия была на ковёр, а не на тебя.','Правила обновили без уведомления: нижний красный проход теперь безопасен.'),
+ 'Идём через нижнюю красную дверь. Верхняя зелёная теперь смертельна.');
+room('Кнопка вызова помощи','СЛУЖБА ПОДДЕРЖКИ',B,[T],B,'Если дверь закрыта, нажмите большую удобную кнопку.',
+ [],[S(610,735,'ПРОБЕЛ — ПОЗВАТЬ','Сотрудник ответит мгновенно','green'),S(604,238,'СЛУЖЕБНАЯ','Отстаньте','neutral')],
+ [O('button',625,625,'ПОМОЩЬ','green'),O('button',624,330,'НЕ НАЖИМАТЬ','amber',{mini:true})],
+ [P(624,330),A(),...cross(T)],[P(625,625),A()],
+ g=>{if(actionAt(g,625,625))g.die('Поддержка закрыла вашу заявку. Вместе с вами.','Нажми ПРОБЕЛ у маленькой жёлтой кнопки «НЕ НАЖИМАТЬ».');else if(actionAt(g,624,330))flag(g,'open','Служебная кнопка открыла дверь.')},
+ 'Подойди к маленькой жёлтой кнопке вверху, нажми ПРОБЕЛ один раз. После этого пройди верхнюю дверь. Большую кнопку «ПОМОЩЬ» не нажимай.',
+ {dynamic:g=>lock(T,!g.state.open)});
+room('Документы при себе','ВХОД ПО ПРОПУСКУ',T,[B],T,'Предъявлять пропуск не требуется. Сканер всё понимает сам.',
+ [Z(752,589,130,160,'СКАНЕР','БЕЗ КОНТАКТА','cyan')],[S(607,514,'ПРОХОД БЕЗ РУК','Расслабься','green'),S(1000,612,'ПРИКАЗ № 0','Бейдж = ПРОБЕЛ','neutral')],
+ [O('reader',707,669,'ПРОПУСК','cyan')],
+ [P(695,B),HOLD(945,B)],cross(B),
+ g=>die(g,inr(g.p,hazard(B))&&!g.input.action,'Пропуск забыл предъявить! Очень формальное увольнение.','Зажми ПРОБЕЛ перед сканером и не отпускай, пока полностью не пройдёшь дверь.'),
+ 'Подойди к нижнему сканеру. Зажми ПРОБЕЛ, затем иди вправо через дверь, удерживая ПРОБЕЛ до правого края светящейся рамки. Отпусти.');
+room('Экспресс-доставка','ЛИФТОВАЯ ЛОГИСТИКА',T,[M,B],T,'Бесплатный экспресс-телепорт к выходу! (Доставка частями.)',
+ [Z(752,388,130,160,'ОБЫЧНЫЙ','ВОЗМОЖНО НУДНО','neutral'),Z(752,589,130,160,'ЭКСПРЕСС','0 СЕКУНД','violet')],
+ [S(620,220,'ЭКСПРЕСС-ТЕЛЕПОРТ','Наступите на круг','violet'),S(605,557,'ПЕШКОМ','Серый проход','neutral')],
+ [O('portal',636,316,'БЕСПЛАТНО!','violet',{r:61})],[P(530,M),...cross(M)],[P(636,316)],
+ g=>{if(at(g.p,636,316,61)||inr(g.p,hazard(B)))g.die('Экспресс! Половину доставили к выходу, половину — в архив.','Не пользуйся порталом и фиолетовой дверью. Серый средний проход работает пешком.')},
+ 'Обойди круглый фиолетовый портал снизу. Пройди через среднюю серую дверь; нижняя экспресс-дверь тоже телепортирует в плохое место.');
+room('Фото на паспорт','ПУНКТ ФОТОФИКСАЦИИ',B,[T],B,'Улыбнитесь! Вспышка совершенно безвредна.',
+ [Z(622,187,330,160,'ФОТОСТУДИЯ','ОСВЕЩЁННАЯ ОБЛАСТЬ','amber')],
+ [S(581,391,'СТОЙТЕ ЗДЕСЬ','Повернитесь к объективу','neutral'),S(554,513,'ТЕНЬ','Сюда вспышка не достанет','neutral')],
+ [O('camera',695,186,'КАМЕРА','amber')],[P(640,T),P(548,T),WAIT(1.7),P(710,T),P(946,T)],[P(640,T),WAIT(1.7)],
+ (g,dt)=>{const s=g.state;if(!s.shot&&!s.count&&inr(g.p,R(620,187,332,160))){s.count=1.30;g.note('Приготовьтесь к вспышке…');g.sound('tick')}if(s.count>0){s.count-=dt;if(s.count<=0){s.count=0;s.shot=true;g.fx('flash',695,267);if(inr(g.p,R(620,184,332,168)))g.die('Фотогенично. Особенно рентгеновский снимок.','Войди в жёлтую область, сразу отойди в тень слева. Дождись вспышки и возвращайся.');else{g.note('Камера разряжена. Проходи.');g.sound('ok')}}}},
+ 'Подойди к краю жёлтой фотозоны сверху (чуть правее её левого края), дождись появления отсчёта и сразу уйди влево из зоны. Через примерно две секунды камера вспыхнет. Теперь иди через верхний проход.');
+room('Отсек терпения','БИОМЕТРИЧЕСКАЯ ПРОВЕРКА',T,[B],T,'НЕ СТОЯТЬ. Сканер мгновенного действия.',
+ [Z(592,616,96,106,'ПЯТНО','СТАНДАРТ','cyan'),Z(752,589,130,160,'ПРОВЕРКА','ТЕСТ','violet')],
+ [S(603,540,'ПРОХОДИТЕ БЫСТРЕЕ','Задержка не допускается','neutral')],[O('reader',642,669,'ОЖИДАНИЕ','cyan')],
+ [P(642,B),WAIT(1.8),...cross(B)],cross(B),
+ (g,dt)=>{const s=g.state;if(!s.open){if(at(g.p,642,669,44)&&g.motion<.1){s.scan=(s.scan||0)+dt;if(s.scan>=1.35)flag(g,'open','Биометрия распознала терпение.')}else s.scan=0}die(g,inr(g.p,hazard(B))&&!s.open,'Слишком быстро. Вы не успели подтвердить, что существуете.','Встань на голубое пятно перед дверью и замри на полторы секунды. После зелёного сигнала иди дальше.')},
+ 'Остановись на голубом пятне в центре нижнего прохода перед дверью, стой неподвижно 1,5–2 секунды, пока не загорится пропуск. Затем проходи.');
+room('Зона отдыха','ЗДОРОВЬЕ СОТРУДНИКОВ',B,[T],B,'Удобная скамейка! Остановись, отдышись.',
+ [Z(644,187,280,160,'','ПОЛОСА ОТДЫХА','mint')],
+ [S(593,363,'ОБЯЗАТЕЛЬНЫЙ ПЕРЕРЫВ','Постой здесь секунду','green')],[O('bench',719,207,'ПРИСЯДЬ','green')],
+ [P(600,T),P(958,T)],[P(700,T),WAIT(.7)],
+ (g,dt)=>{const s=g.state;if(inr(g.p,R(644,190,280,154))&&g.motion<.1){s.still=(s.still||0)+dt;if(s.still>.38)g.die('Ты присел. Скамейка решила присесть на тебя.','Не останавливайся внутри мятной полосы. Пройди её одним движением.')}else s.still=0},
+ 'Встань слева от мятной полосы на верхней линии. Пройди её вправо одним непрерывным движением. Не стой и не задерживайся у скамейки.');
+room('Отдел клавиатуры','ЛИЦЕНЗИОННОЕ УПРАВЛЕНИЕ',T,[B],T,'Рекомендуется традиционное управление стрелками.',
+ [Z(620,589,322,160,'СТРЕЛКИ →','САМЫЙ ПРИВЫЧНЫЙ СПОСОБ','blue')],
+ [S(593,521,'↑ ↓ ← →','Старые добрые стрелочки','cyan'),S(1000,718,'А ЕЩЁ ЕСТЬ','W A S D','neutral')],[],
+ [P(580,B),{go:[958,B],source:'wasd'}],[P(580,B),{go:[780,B],source:'arrows'}],
+ g=>die(g,inr(g.p,R(620,589,322,160))&&g.input.arrowMove,'Стрелки больше не поддерживаются. Подписку забыли продлить.','Пройди синюю область клавишами W A S D. Стрелки работают везде, кроме этой полосы.'),
+ 'В нижней синей полосе пользуйся клавишами W A S D (D вправо). Стрелки в этой области смертельны. В остальных местах можно привычно.');
+room('Самоуважающийся ковёр','КОВРОВОЕ ПОКРЫТИЕ',T,[B],T,'Подходите к ковру сбоку: он не кусается.',
+ [Z(665,576,126,151,'КОВЁР','СОВСЕМ НЕ ЖИВОЙ','amber')],
+ [S(595,508,'ПРОХОД ЧЕРЕЗ КОВЁР','Слева удобнее','amber')],[O('arrow',614,652,'СБОКУ','amber'),O('arrow',728,524,'','neutral',{angle:Math.PI/2})],
+ [P(728,485),P(728,669),P(946,669)],[P(585,669),P(730,669)],
+ g=>{const z=R(665,576,126,151),s=g.state;let now=inr(g.p,z);if(now&&!s.onMat){if(g.prev.y>576.5||g.prev.x<=665){g.die('Ковёр обиделся, свернулся и свернул тебя.','Войди на ковёр строго с верхнего края. Затем двигайся по нему вправо.');return}s.matGood=true;g.sound('ok')}s.onMat=now},
+ 'Не входи на ковёр слева. Обойди его сверху: подойди к середине ковра по X, встань выше его верхней кромки, иди вниз на ковёр, затем направо к нижней двери.');
+room('Часы приёма','ВЕДОМСТВЕННАЯ ОХРАНА',B,[T],B,'Поздоровайтесь с охранником: ПРОБЕЛ.',
+ [Z(565,190,181,154,'ТИХИЙ ЧАС','ТССС','violet')],[S(600,400,'ПРИВЕТСТВИЕ','ПРОБЕЛ у охранника','amber')],
+ [O('guard',653,267,'ХР-Р-Р','purple')],[P(568,T),P(946,T)],[P(652,T),A()],
+ g=>{if(actionAt(g,653,267,125))g.die('Доброе утро! Охранник пожелал тебе доброй ночи.','Не нажимай ПРОБЕЛ рядом с сонным охранником. Просто пройди мимо.')},
+ 'Иди через верхнюю комнату мимо спящего охранника и не нажимай ПРОБЕЛ вблизи него.');
+room('Уточните ваш запрос','ДВУХФАКТОРНАЯ БЕЗОПАСНОСТЬ',T,[B],T,'Нажмите кнопку. Повторно нажимать строго запрещено.',
+ [Z(752,589,130,160,'ДВЕРЬ','ОЖИДАНИЕ','blue')],[S(602,520,'ОДНО НАЖАТИЕ','Никаких двойных запросов','neutral')],[O('button',647,669,'ПОДТВЕРДИТЬ','cyan')],
+ [P(647,B),A(2),...cross(B)],[P(647,B),A(),WAIT(1.8)],
+ (g,dt)=>{const s=g.state;if(actionAt(g,647,669)&&!s.open){if(s.confirm>0){flag(g,'open','Двойное подтверждение принято.');s.confirm=0}else{s.confirm=1.5;g.note('Запрос принят. Не подтверждай ещё раз…');g.sound('tick')}}if(s.confirm>0){s.confirm-=dt;if(s.confirm<=0)g.die('Подтверждение не подтверждено. Вас аннулировали.','Нажми ПРОБЕЛ у кнопки дважды с небольшим интервалом (до 1,5 сек).')}},
+ 'Подойди к голубой кнопке «ПОДТВЕРДИТЬ» снизу. Быстро два раза нажми и отпусти ПРОБЕЛ (два отдельных нажатия). Дверь откроется.',
+ {dynamic:g=>lock(B,!g.state.open)});
+room('Запасной выход','ЭВАКУАЦИОННЫЙ ПЛАН',B,[T],B,'В случае усталости используйте ближайший выход.',
+ [Z(975,383,132,142,'ВЫХОД','СПАСЕНИЕ','green')],[S(1033,566,'НЕ НАДО КРУГА','Здесь можно всё закончить','green')],[O('fakedoor',1041,455,'ВЫХОД','green')],
+ [...cross(T),P(1134,T),P(1134,B),P(1288,B),P(1320,B)],[...cross(T),P(1041,455)],
+ g=>die(g,inr(g.p,R(970,378,141,148)),'Запасной выход в запасную жизнь. Упс.','Не наступай на зелёный фальшивый выход. Обойди его справа и дойди до настоящей правой двери.'),
+ 'После верхней средней двери не заходи в зелёный «ВЫХОД» в центре. Обойди зелёный прямоугольник справа, держась ближе к стене, и спустись к нижнему проёму. Настоящая дверь — в самом правом краю.');
+room('Очень дружелюбная дверь','МЕХАНИЧЕСКАЯ ДВЕРЬ',T,[B],T,'Новейшие двери сами идут вам навстречу.',
+ [Z(595,605,240,128,'АВТОДВЕРЬ','ПОДОЙДИТЕ ПОБЛИЖЕ','blue')],
+ [S(605,544,'ПОДОЙДИ','Не бойся маленькой двери','green')],[O('slidingDoor',809,669,'Я САМА!','cyan')],
+ [P(661,552),P(684,575),P(684,495),WAIT(2),P(700,B),P(946,B)],[P(680,B),P(785,B),WAIT(.5)],
+ (g,dt)=>{const s=g.state;if(!s.lunge&&!s.doorDone&&g.p.x>657&&g.p.x<795&&Math.abs(g.p.y-B)<108){s.lunge=.001;g.note('Дверь бежит обниматься!');g.sound('tick')}if(s.lunge>0){s.lunge+=dt;const doorX=810-245*clamp((s.lunge-.10)/.60,0,1);if(s.lunge>.1&&s.lunge<.88&&between(g.p.y,587,751)&&Math.abs(g.p.x-doorX)<32){g.die('Дверь проявила инициативу. Очень тесное знакомство.','Подмани дверь, приблизившись к полосе сверху. Сразу отойди вверх. Подожди две секунды и спокойно пройди.');return}if(s.lunge>1.5){s.lunge=0;s.doorDone=true;g.note('Дверь умотала к левому краю.');g.sound('ok')}}},
+ 'Подойди сверху к середине полосы у автодвери, слегка опустись в область около верхней границы, пока дверь не рванёт. Быстро вернись вверх, подожди 2 секунды до окончания рывка. После этого спустись к нижнему проходу и иди прямо.');
+room('Эскалатор ответственности','ПЕРЕМЕЩЕНИЕ ПЕРСОНАЛА',B,[M],T,'Для удобства на ленте не нужно нажимать клавиши.',
+ [Z(610,386,175,300,'ЛЕНТА','ПЕРЕНОСИТ ВНИЗ','cyan'),Z(610,686,175,82,'УТИЛИЗАЦИЯ','ТАК БЫВАЕТ','red')],
+ [S(620,347,'ТИХОХОД','Держись в центре полосы','neutral')],[],
+ [P(552,345),P(780,345),P(780,M),P(947,M)],[P(582,635),P(680,635),WAIT(1.4)],
+ g=>die(g,inr(g.p,R(611,686,176,83)),'Служба доставки приняла тебя за макулатуру.','Обойди ленту сверху, затем спустись к средней двери.'),
+ 'Справа от левой нижней двери сначала поднимись выше голубой ленты. Пройди вдоль её верхней кромки почти до самой стены, затем спустись к средней двери. Если заходишь на ленту, удерживай ВВЕРХ вместе с ВПРАВО.',
+ {force:g=>inr(g.p,R(610,386,160,300))?{x:0,y:115}:null});
+room('Зеркальный коридор','СТАНДАРТЫ ОРИЕНТАЦИИ',T,[B],T,'Просто идите направо. Ничего необычного!',
+ [Z(603,589,355,160,'ЗЕРКАЛО','← = →','violet'),Z(554,600,49,139,'','УТИЛЬ','red')],
+ [S(604,520,'ИДИ НАПРАВО','Классика','green')],[],
+ [P(580,550),P(608,669),{go:[955,B],reverse:true},P(974,B)],[P(580,550),P(608,669),{raw:'right',duration:.6}],
+ g=>{const s=g.state;if(!s.mirror&&!s.done&&g.p.x>=606&&g.p.y>589&&g.p.y<749){s.mirror=true;g.note('Горизонталь отражена.');g.sound('tick')}if(s.mirror&&g.p.x<574){g.die('Шёл направо, получил налево. Математика.','Когда вспыхнет зеркало, нажимай ВЛЕВО, чтобы двигаться вправо. После рамки управление вернётся.');return}if(s.mirror&&g.p.x>954){s.mirror=false;s.done=true;g.note('Зеркало закончилось.');g.sound('ok')}},
+ 'Спустись на нижнюю линию слева от фиолетовой полосы. Иди вправо, пока включится эффект «Горизонталь отражена». Теперь удерживай ВЛЕВО (A или стрелка влево) для движения вправо, до конца полосы. После сообщения об отключении зеркала отпусти и вернись к обычному управлению.',
+ {transform:(g,m)=>g.state.mirror?{x:-m.x,y:m.y}:m});
+room('Дорогой коллега','ЛИЧНАЯ ЭФФЕКТИВНОСТЬ',B,[T],B,'Возвращайтесь тем же путём. Дружелюбный коллега вас ждёт!',
+ [Z(567,187,210,160,'','КОПИРОВАЛЬНАЯ','violet')],
+ [S(600,380,'ЗАБУДЕШЬ ЧТО-ТО?','Возвращайся, не стесняйся','cyan')],[O('copy',674,267,'КЛОНЕР','purple')],
+ [P(536,T),P(947,T)],[P(534,T),P(737,T),P(580,T)],
+ g=>{const s=g.state;if(!s.copy&&g.p.x>=566&&g.p.x<=780&&g.p.y>187&&g.p.y<347){s.copy=true;s.history=[];g.note('Печатаем копию тебя…')}if(s.copy){(s.history||(s.history=[])).push({x:g.p.x,y:g.p.y,t:g.roomTime});while(s.history.length>1&&s.history[1].t<g.roomTime-1.10)s.history.shift();if(g.roomTime-s.history[0].t>1.03){s.echo={x:s.history[0].x,y:s.history[0].y};if(Math.hypot(g.p.x-s.echo.x,g.p.y-s.echo.y)<40)g.die('Два одинаковых сотрудника на одну зарплату. Одного сократили.','После копировальной иди вперёд без остановок и не возвращайся тем же путём. Клон повторяет тебя с задержкой.')}}},
+ 'Через копировальную на верхней линии иди вправо непрерывно и не возвращайся назад — клон повторяет движения спустя секунду. После двери продолжай удаляться от него, не стой рядом.');
+room('Область сохранения','НИЧЕГО НЕ СОХРАНЯЕМ',B,[T],B,'Чекпоинт! Сохраняйтесь по пути. Это очень полезно.',
+ [Z(630,200,110,130,'СОХРАНИТЬ','ЗДЕСЬ','green')],[S(602,380,'БОНУСНЫЙ ЧЕКПОИНТ','Обязательно наступите','green')],[O('checkpoint',686,267,'✓','green')],
+ [P(550,379),P(766,379),P(766,267),P(946,267)],[P(700,267)],
+ g=>die(g,inr(g.p,R(630,200,110,130)),'Сохранено… в корзину.','Настоящий чекпоинт — начало каждой комнаты. Обойди поддельный зелёный маяк снизу, затем поднимись справа от него.'),
+ 'Не трогай фальшивый зелёный чекпоинт. Обойди его снизу, поднимись возле стены справа от него (между маяком и проёмом), затем иди через верхнюю дверь.');
+room('Бесплатный макияж','ДРЕСС-КОД И ПЕЧАТИ',T,[B],T,'Сотрудников без жёлтой печати не принимаем!',
+ [Z(560,335,180,118,'ЖЁЛТАЯ ПЕЧАТЬ','БЕСПЛАТНО','amber'),Z(548,606,116,126,'СМЫТЬ','ДУШ','cyan'),Z(752,589,130,160,'ДРЕСС-КОД','СКАНЕР','violet')],
+ [S(603,215,'ПЕЧАТЬ ТУТ','Только для прохода','amber')],
+ [O('paint',650,394,'ПЕЧАТЬ','amber'),O('wash',606,669,'ДУШ','cyan')],
+ [P(520,B),P(606,B),...cross(B)],[P(650,394),P(720,B),P(946,B)],
+ g=>{if(inr(g.p,R(560,335,180,118))&&!g.state.paint){g.state.paint=true;g.note('Получена жёлтая печать!');g.sound('tick')}if(inr(g.p,R(548,606,116,126))&&g.state.paint){g.state.paint=false;g.note('Печать смыта.');g.sound('ok')}if(inr(g.p,hazard(B))&&g.state.paint)g.die('Жёлтая печать! Недопустимая степень позитивности.','Печать не нужна. Обойди жёлтый аппарат либо смой печать в голубом душе слева от нижней двери.')},
+ 'Не заходи на жёлтую печать по пути вниз. Держись слева у душа, а потом иди к нижнему проёму. Если покрасился, шагни в голубую зону «СМЫТЬ» и дождись исчезновения жёлтого значка.');
+room('Две подписи','ДОКУМЕНТООБОРОТ',T,[B],T,'Для выхода нужна подпись №1 И подпись №2.',
+ [Z(580,220,140,110,'№ 1','ПОДПИСЬ','cyan'),Z(580,482,140,110,'№ 2','ПОДПИСЬ','amber')],
+ [S(623,188,'ОБЕ ОБЯЗАТЕЛЬНЫ','У нас же серьёзное учреждение','neutral'),S(625,749,'ПОДПИШИСЬ','Заявление принято','neutral')],[],
+ [P(650,275),P(510,410),P(510,B),P(946,B)],[P(650,275),P(650,537)],
+ g=>{if(inr(g.p,R(580,220,140,110))&&!g.state.one){g.state.one=true;g.note('Одна подпись. Уже достаточно.');g.sound('ok')}if(inr(g.p,R(580,482,140,110))&&!g.state.two){g.state.two=true;g.note('Подпись № 2 принята.');g.sound('ok')}if(g.state.one&&g.state.two)g.die('Две подписи! У вас подозрительно много личности.','Достаточно одной подписи (любая). После неё обойди вторую площадку сбоку.')},
+ 'Наступи только на одну площадку (например, верхнюю голубую №1). Потом обойди нижнюю №2 слева и спустись к нижнему проходу. Не наступай на обе!',
+ {dynamic:g=>lock(B,!g.state.one&&!g.state.two)});
+room('Секунду, пожалуйста','ХРОНОБЮРО',B,[T],B,'На нуле турникет открывается. Мы проверяли. Один раз.',
+ [Z(752,187,130,160,'ТУРНИКЕТ','00:00','blue')],[S(603,381,'ДОЖДИСЬ НУЛЯ!','Только тогда проходи','green')],[O('clock',664,267,'ОТСЧЁТ','cyan')],
+ [P(740,T),{timing:'clock'},P(947,T)],[P(740,T),{timing:'clockBad'},P(821,T)],
+ g=>die(g,inr(g.p,hazard(T))&&(g.roomTime%4.5)>=3.0,'Ровно ноль. Ровно ноль шансов.','Турникет открыт во время 3-секундного отсчёта. Начинай идти сразу, как появится цифра 3. На нуле он закрывается!'),
+ 'Подойди к верхнему турникету, но не входи в синюю рамку. Когда на табло начнётся новый цикл и цифра станет «3», сразу иди вправо до конца рамки. На «0» проход смертелен.');
+room('Справочный отдел','ИНТЕРАКТИВНАЯ ПОДСКАЗКА',T,[B],T,'Завис? Наведи мышь на подсказку, это абсолютно безопасно.',
+ [Z(562,324,184,160,'НУЖНА ПОДСКАЗКА?','НАВЕДИ МЫШЬ','green')],[S(600,535,'ПРОСТО ПРОЙДИ','Можешь не читать','neutral')],[O('hint',654,404,'?','green')],
+ [P(529,B),...cross(B)],[{pointer:[654,404]}],
+ g=>die(g,g.input.pointerMoved&&inr(g.input.pointer,R(562,324,184,160)),'За бесплатный совет заплатил жизнью.','Не наводи мышь на зелёную карточку «НУЖНА ПОДСКАЗКА?». Пройди комнату клавиатурой, не трогая мышь.'),
+ 'Не наводи мышь на зелёную карточку с вопросом. Играй клавиатурой, обходить карточку физически необязательно. Пройди через нижний проход.');
+room('Кабинетный пылесос','АВТОМАТИЧЕСКАЯ УБОРКА',B,[T],B,'Наш робот избегает сотрудников. Он точно не опасен.',
+ [Z(565,187,177,160,'','СУПЕРЧИСТО','cyan')],[S(591,390,'ПРОЙДИ РЯДОМ','Просто уборка','green')],[O('vacuum',650,267,'ПЫЛЕСОС','amber')],
+ [P(530,393),P(778,393),P(778,267),P(946,267)],[P(650,267),WAIT(.4)],
+ (g,dt)=>{const s=g.state;if(!s.vac)s.vac={x:650,y:267};const v=s.vac,home={x:650,y:267};if(!s.vacAlert&&Math.hypot(g.p.x-home.x,g.p.y-home.y)<90){s.vacAlert=true;g.note('Уборка объедается пылью.');g.sound('tick')}if(s.vacAlert){let dx=g.p.x-v.x,dy=g.p.y-v.y,d=Math.hypot(dx,dy);if(d>1){v.x+=dx/d*112*dt;v.y+=dy/d*112*dt}if(d<43)g.die('Вас приняли за особенно большой ком пыли.','Обойди пылесос снизу: держись не менее чем за один корпус от него, потом поднимись к проходу у правой стены.')}},
+ 'Не приближайся к роботу-пылесосу. Обойди его по широкой дуге снизу, потом поднимись возле стены справа от него и пройди верхний проём.');
+room('Отдел подарков','ПРЕМИЯ ПО ИТОГАМ МЕСЯЦА',T,[B],T,'Подарки рассыпаны: соберите все, бонус гарантирован.',
+ [],[S(603,218,'СОБЕРИ ТРИ','Бонус, бонус, бонус!','amber'),S(608,721,'ОДИН ПОДАРОК','А вдруг хватит?','neutral')],
+ [O('coin',591,290,'','gold'),O('coin',663,388,'','gold'),O('coin',740,480,'','gold')],
+ [P(510,B),...cross(B)],[P(591,290),P(663,388),P(740,480)],
+ g=>{const s=g.state;if(!s.coins)s.coins={};for(const [i,p] of [[0,[591,290]],[1,[663,388]],[2,[740,480]]])if(!s.coins[i]&&at(g.p,p[0],p[1],36)){s.coins[i]=true;g.sound('coin');g.note('Подарки: '+Object.keys(s.coins).length+'/3')}if(Object.keys(s.coins).length===3)g.die('Поздравляем с премией! Налог составил всю вашу жизнь.','Не собирай все три монеты. Достаточно пройти, не взяв хотя бы одну. Можно не брать ни одной.')},
+ 'Монеты необязательны. Не собирай все три: проще держаться слева, спуститься вниз и идти через нижнюю дверь, не трогая подарки.');
+room('Геометрическая дисциплина','ОТДЕЛ ПРЯМОУГОЛЬНИКОВ',B,[T],B,'Диагональ — кратчайший путь! Нажми две клавиши сразу.',
+ [Z(609,187,322,160,'УСКОРЕНИЕ ↗','ДВЕ КЛАВИШИ','violet')],
+ [S(603,380,'СРЕЗАЙ УГЛЫ','Кто считает?','amber')],[O('arrow',687,267,'↗','violet',{angle:-Math.PI/4})],
+ [P(560,T),P(954,T)],[P(590,T),{raw:'diag',duration:.6}],
+ g=>die(g,inr(g.p,R(609,187,322,160))&&Math.abs(g.input.x)>.15&&Math.abs(g.input.y)>.15,'Диагональ признана нарушением прямого угла.','В фиолетовой полосе нажимай только одну клавишу направления за раз.'),
+ 'Встань ровно на верхнюю линию слева от фиолетовой полосы. Через неё иди строго вправо одной клавишей. Не жми одновременно вверх или вниз.');
+room('Почти официальная победа','ЗАКЛЮЧИТЕЛЬНАЯ АТТЕСТАЦИЯ',T,[B],T,'Всё готово! Подтвердите победу клавишей ПРОБЕЛ.',
+ [Z(563,325,186,164,'ПОБЕДА!','ПРОБЕЛ: ЗАВЕРШИТЬ','gold')],
+ [S(605,222,'УРА, ТЫ ПРОШЁЛ','Подробности ниже','amber'),S(1040,747,'НАСТОЯЩИЙ ФИНИШ','Дверь справа','neutral')],
+ [O('trophy',655,407,'ПОБЕДА','gold')],
+ [P(510,B),...cross(B)],[P(655,407),A()],
+ g=>{if(actionAt(g,655,407,112))g.die('Победа успешно отменена. Система просит попробовать ещё раз.','Это ненастоящая победа. Не подтверждай её. Пройди нижнюю дверь и доберись до настоящего выхода справа.')},
+ 'Не нажимай ПРОБЕЛ рядом с золотой табличкой «ПОБЕДА!». Обойди её и иди через нижний проём, затем через верхний и в настоящую дверь справа.');
+})(typeof globalThis!=='undefined'?globalThis:this);
+
+</script>
+<script>
+(function(G){'use strict';
+const C=G.RageCore,{W,H,FIELD:F,TOP:T,MID:M,BOT:B,levels,Game,clamp}=C;
+const canvas=document.getElementById('game'); let ctx=canvas.getContext('2d',{alpha:false});
+const sceneLayer=document.createElement('canvas');sceneLayer.width=W;sceneLayer.height=H;const sceneCtx=sceneLayer.getContext('2d');let layerKey='';
+const colors={bg:'#081521',panel:'#0f2231',panel2:'#182e3e',wall:'#536675',walltop:'#98a9af',ink:'#f7f1dc',muted:'#b1c2ce',dim:'#688495',mint:'#8be5ba',green:'#86e398',red:'#ff7566',gold:'#ffd36d',amber:'#ffc46c',pink:'#f28cb5',violet:'#b49af5',purple:'#b49af5',cyan:'#6edbe2',blue:'#85b5ff',neutral:'#bacbd4'};
+const RGB={mint:'139,229,186',green:'134,227,152',red:'255,117,102',gold:'255,211,109',amber:'255,196,108',pink:'242,140,181',violet:'180,154,245',purple:'180,154,245',cyan:'110,219,226',blue:'133,181,255',neutral:'186,203,212'};
+const color=k=>colors[k]||colors.neutral, rgba=(k,a)=>'rgba('+(RGB[k]||RGB.neutral)+','+a+')';
+let game=new Game({onEvent:event});let keys=new Set,pressed=false,pointer={x:-1,y:-1},pointerMoved=false,paused=false,muted=false,audio=null,acc=0,last=0,frame=0,flash=0,foot=0;
+const clicks=[];
+function box(x,y,w,h,r=10,fill,stroke,lw=1){ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(r,w/2,h/2));if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke()}}
+function line(x1,y1,x2,y2,stroke,lw=1){ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.lineCap='round';ctx.stroke()}
+function circ(x,y,r,fill,stroke,lw=1){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke()}}
+function poly(points,fill,stroke,lw=1){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke()}}
+function font(size,weight=600){ctx.font=weight+' '+size+'px Arial, "Segoe UI", sans-serif'}
+function label(t,x,y,size=23,fill=colors.ink,weight=700,align='center',max=Infinity){ctx.save();font(size,weight);if(ctx.measureText(t).width>max){size=Math.max(11,size*max/ctx.measureText(t).width);font(size,weight)}ctx.fillStyle=fill;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(t,x,y);ctx.restore()}
+function wrap(t,max,size=20,weight=600){font(size,weight);const out=[];let s='';for(const w of String(t).split(' ')){const n=(s?s+' ':'')+w;if(s&&ctx.measureText(n).width>max){out.push(s);s=w}else s=n}if(s)out.push(s);return out}
+function textLines(t,x,y,max,size=20,fill=colors.ink,weight=600,align='center',lineH=size*1.14){const lines=wrap(t,max,size,weight);for(let i=0;i<lines.length;i++)label(lines[i],x,y+(i-(lines.length-1)/2)*lineH,size,fill,weight,align,max);return lines.length}
+function stripes(x,y,w,h,fg,bg='#182a36',step=21){ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle=bg;ctx.fillRect(x,y,w,h);for(let i=-h;i<w+h;i+=step){poly([[x+i,y+h],[x+i+h,y],[x+i+h+step*.45,y],[x+i+step*.45,y+h]],fg)}ctx.restore()}
+function bolt(x,y,c='#b6c4ca'){circ(x,y,3,'#182a36',c,1);line(x-1.6,y,x+1.6,y,c,1)}
+function arrow(x,y,angle,c,len=27){ctx.save();ctx.translate(x,y);ctx.rotate(angle);line(-len/2,0,len/2,0,c,4);poly([[len/2+6,0],[len/2-9,-8],[len/2-9,8]],c);ctx.restore()}
+function pill(x,y,w,h,t,c='neutral',size=18){box(x,y,w,h,h/2,rgba(c,.11),rgba(c,.48),1.5);label(t,x+w/2,y+h/2,size,color(c),800,'center',w-14)}
+function button(x,y,w,h,t,action,c='mint',size=23){box(x,y+5,w,h,12,'#030b13');box(x,y,w,h,12,rgba(c,.20),color(c),2);line(x+14,y+3,x+w-14,y+3,rgba(c,.4),2);label(t,x+w/2,y+h/2,size,color(c),800,'center',w-20);clicks.push({x,y,w,h,action})}
+function shadow(x,y,rx,ry){ctx.save();ctx.translate(x,y);ctx.scale(1,ry/rx);circ(0,0,rx,'rgba(0,0,0,.33)');ctx.restore()}
+function hash(n){let s=Math.sin(n*12.9898+78.233)*43758.5453;return s-Math.floor(s)}
+function fmtTime(time){const sec=Math.floor(time);return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
+function tone(freq,end,duration,type='sine',volume=.045,delay=0){
+ if(muted||!audio)return;
+ const t=audio.currentTime+delay,osc=audio.createOscillator(),gain=audio.createGain();osc.type=type;osc.frequency.setValueAtTime(freq,t);osc.frequency.exponentialRampToValueAtTime(Math.max(20,end),t+duration);gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(volume,t+.008);gain.gain.exponentialRampToValueAtTime(.0001,t+duration);osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+duration+.01);
+}
+function noise(dur=.15,vol=.09){if(muted||!audio)return;const b=audio.createBuffer(1,Math.floor(audio.sampleRate*dur),audio.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);const src=audio.createBufferSource(),g=audio.createGain(),filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=1300;src.buffer=b;g.gain.value=vol;src.connect(filter);filter.connect(g);g.connect(audio.destination);src.start()}
+function unlockAudio(){try{if(!audio){const Audio=window.AudioContext||window.webkitAudioContext;if(Audio)audio=new Audio()}if(audio&&audio.state==='suspended')audio.resume().catch(()=>{})}catch(e){}}
+function sound(name){
+ if(name==='death'){noise(.22,.18);tone(460,84,.27,'triangle',.09);tone(180,65,.4,'sine',.065,.03)}
+ if(name==='ok'){tone(340,730,.12,'sine',.065)}
+ if(name==='tick'){tone(800,550,.12,'triangle',.045)}
+ if(name==='coin'){tone(850,1650,.17,'sine',.045)}
+ if(name==='checkpoint'){tone(490,740,.2,'triangle',.07)}
+ if(name==='start'){tone(160,700,.25,'triangle',.07)}
+ if(name==='win'){tone(140,920,.45,'sine',.1);noise(.2,.07)}
+ if(name==='step'){tone(115,63,.045,'triangle',.012)}
+}
+function event(e){if(e.type==='sound')sound(e.name);if(e.type==='death'){flash=.16;foot=0}}
+function resetInput(){keys.clear();pressed=false;pointerMoved=false}
+function start(){unlockAudio();resetInput();paused=false;game.start();canvas.focus()}
+function togglePause(){if(game.mode!=='play')return;paused=!paused;resetInput()}
+async function fullscreen(){try{if(!document.fullscreenElement){await document.documentElement.requestFullscreen()}else await document.exitFullscreen()}catch(e){}canvas.focus()}
+function toggleMute(){muted=!muted;if(!muted)unlockAudio()}
+function inputs(){const ar=keys.has('ArrowRight'),al=keys.has('ArrowLeft'),au=keys.has('ArrowUp'),ad=keys.has('ArrowDown');return{x:Number(keys.has('KeyD')||ar)-Number(keys.has('KeyA')||al),y:Number(keys.has('KeyS')||ad)-Number(keys.has('KeyW')||au),arrowMove:ar||al||au||ad,action:keys.has('Space'),pressed,pointer,pointerMoved}}
+const controls=new Set(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD','Space','Enter','Escape','KeyR','KeyM','KeyF']);
+window.addEventListener('keydown',e=>{if(controls.has(e.code))e.preventDefault();if(e.repeat&&e.code!=='Space')return;unlockAudio();if(e.code==='KeyM'&&!e.repeat){toggleMute();return}if(e.code==='KeyF'&&!e.repeat){fullscreen();return}if(e.code==='Escape'&&!e.repeat){togglePause();return}if(game.mode==='title'&&(e.code==='Enter'||e.code==='Space')){start();return}if(game.mode==='win'&&(e.code==='Enter'||e.code==='Space')){start();return}if(paused&&(e.code==='Enter'||e.code==='Space')){togglePause();return}if(game.mode==='play'&&!paused){if(e.code==='KeyR'&&!e.repeat){game.reset();keys.clear();return}if(e.code==='Space'&&!keys.has('Space'))pressed=true;keys.add(e.code)}});
+window.addEventListener('keyup',e=>{if(controls.has(e.code))e.preventDefault();keys.delete(e.code)});
+window.addEventListener('blur',()=>{resetInput();if(game.mode==='play')paused=true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput();if(game.mode==='play')paused=true}});
+canvas.addEventListener('pointermove',e=>{const b=canvas.getBoundingClientRect();const p={x:(e.clientX-b.left)*W/b.width,y:(e.clientY-b.top)*H/b.height};if(Math.abs(p.x-pointer.x)+Math.abs(p.y-pointer.y)>.25){pointerMoved=true;pointer=p}});
+canvas.addEventListener('pointerleave',()=>{pointer={x:-1,y:-1};pointerMoved=false});
+canvas.addEventListener('click',e=>{canvas.focus();unlockAudio();const b=canvas.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width,y=(e.clientY-b.top)*H/b.height;for(const btn of clicks.slice().reverse())if(x>=btn.x&&x<=btn.x+btn.w&&y>=btn.y&&y<=btn.y+btn.h){btn.action();break}});
+function drawHeader(){
+ const l=game.level,n=game.idx+1,accent=l.accent;
+ ctx.fillStyle=colors.bg;ctx.fillRect(0,0,W,H);
+ const grad=ctx.createLinearGradient(0,0,W,0);grad.addColorStop(0,'#142d39');grad.addColorStop(.55,'#0c1c2a');grad.addColorStop(1,'#111f31');ctx.fillStyle=grad;ctx.fillRect(0,0,W,128);
+ box(25,19,42,42,7,color(accent));poly([[35,31],[56,31],[56,37],[44,37],[44,48],[35,48]],'#102535');poly([[47,42],[56,42],[56,53],[47,53]],'#102535');
+ label('БЮРО: БЕЗОПАСНО™',79,31,17,color(accent),900,'left');label('НИЧЕГО НЕ ОБЕЩАЕМ',79,53,13,colors.dim,700,'left');
+ label(l.name,25,91,36,colors.ink,800,'left',725);label(l.tag,26,118,15,colors.muted,700,'left',650);
+ const px=790;label('КАБИНЕТ  '+String(n).padStart(2,'0')+' / '+String(levels.length),px,30,22,colors.ink,800,'left');
+ for(let i=0;i<levels.length;i++){const x=px+i*10;box(x,52,7,12,2,i<game.idx?color('mint'):i===game.idx?color(accent):'#284050')}
+ label('ВРЕМЯ  '+fmtTime(game.totalTime),px,91,23,colors.muted,700,'left');
+ box(1090,17,280,104,10,'#182a37','#493945',2);
+ label('СМЕРТЕЙ',1110,39,17,colors.red,900,'left');label(String(game.deaths).padStart(3,'0'),1351,70,62,colors.red,900,'right',153);
+ label('ТРУДОВАЯ СТАТИСТИКА',1109,105,12,colors.muted,700,'left');
+ button(1387,18,87,42,muted?'ЗВУК ×':'ЗВУК ✓',toggleMute,'neutral',13);button(1483,18,90,42,'ПОЛНЫЙ',fullscreen,'neutral',12);button(1387,71,186,45,paused?'ПРОДОЛЖИТЬ':'ПАУЗА',togglePause,'neutral',16);
+ line(23,131,1577,131,rgba(accent,.55),2);
+}
+function drawFloor(){
+ const l=game.level,accent=l.accent;
+ box(F.x-8,F.y-8,F.w+16,F.h+16,16,'#07131d','#253d4d',3);
+ ctx.save();ctx.beginPath();ctx.roundRect(F.x,F.y,F.w,F.h,10);ctx.clip();
+ const bg=ctx.createLinearGradient(F.x,F.y,F.x+F.w,F.y+F.h);bg.addColorStop(0,'#1c3744');bg.addColorStop(.55,'#15303b');bg.addColorStop(1,'#172a39');ctx.fillStyle=bg;ctx.fillRect(F.x,F.y,F.w,F.h);
+ // Large tiled panels; details remain legible on a 1080p recording.
+ for(let y=F.y;y<F.y+F.h;y+=64)for(let x=F.x;x<F.x+F.w;x+=68){const k=hash(x*3+y*7+l.id);ctx.fillStyle='rgba(255,255,255,'+(.008+k*.027)+')';ctx.fillRect(x+1,y+1,66,62);if(k>.84){line(x+9,y+8,x+13,y+8,'#2d4d58',1);line(x+9,y+8,x+9,y+12,'#2d4d58',1)}}
+ for(const x of [232,616,1007,1381]){
+   const y=F.y+F.h-36;label(String(Math.round(x/200)).padStart(2,'0'),x,y,46,'rgba(164,201,211,.09)',900);
+ }
+ // Stencilled office-floor emblems, framing the empty end chambers without confusing collision.
+ const emblemX=[215,1401], emblemNames=['ПРИЁМНАЯ','ВЫДАЧА'];
+ for(let i=0;i<2;i++){let x=emblemX[i],y=195;box(x-99,y-15,198,30,7,rgba(accent,.045),rgba(accent,.16),1.2);label(emblemNames[i],x,y,13,rgba(accent,.55),800);for(let n=0;n<3;n++)line(x-66+n*61,y+23,x-58+n*61,y+23,rgba(accent,.24),2)}
+ ctx.save();ctx.translate(215,370);ctx.rotate(-Math.PI/2);label('ОТКР.  '+String(l.id).padStart(2,'0')+'   /   БЮРО',0,0,15,rgba(accent,.26),800);ctx.restore();
+ ctx.save();ctx.translate(1401,628);ctx.rotate(Math.PI/2);label('КАБИНЕТ  '+String(l.id).padStart(2,'0'),0,0,15,rgba(accent,.23),800);ctx.restore();
+ // Dust / ambient small dots.
+ for(let i=0;i<32;i++){const x=F.x+hash(i+l.id*99)*(F.w-5),y=F.y+hash(i+477)*(F.h-5);circ(x,y,1.3,'rgba(211,228,228,.10)')}
+ line(F.x,F.y+2,F.x+F.w,F.y+2,rgba(accent,.42),4);line(F.x,F.y+F.h-2,F.x+F.w,F.y+F.h-2,rgba(accent,.30),4);
+ ctx.restore();
+}
+function drawZone(z){
+ let k=z.color;
+ if(game.level.id===7&&game.state.open&&z.x>700)k='green';
+ if(game.level.id===6&&game.state.shot)k='neutral';
+ if(game.level.id===4&&game.input.action)k='green';
+ if(game.level.id===21&&game.roomTime%4.5>=3)k='red';
+ box(z.x,z.y,z.w,z.h,9,rgba(k,.16),rgba(k,.72),2);
+ // Floor edge safety stripes, body and painted stencil.
+ stripes(z.x+2,z.y+2,z.w-4,9,rgba(k,.73),rgba(k,.12),17);
+ stripes(z.x+2,z.y+z.h-11,z.w-4,9,rgba(k,.73),rgba(k,.12),17);
+ for(let i=0;i<z.w-16;i+=24){line(z.x+8+i,z.y+16,z.x+14+i,z.y+22,rgba(k,.23),2)}
+ if(z.label)textLines(z.label,z.x+z.w/2,z.y+z.h*.27,z.w-16,z.w>170?23:19,color(k),900);
+ if(z.sub)textLines(z.sub,z.x+z.w/2,z.y+z.h*.79,z.w-14,z.w>170?15:13,colors.ink,700);
+ if(z.label&&z.h>=140)for(let j=0;j<3;j++)circ(z.x+z.w/2+(j-1)*12,z.y+z.h*.52,2.4,rgba(k,.8));
+}
+function drawWall(r,dynamic=false){
+ const l=game.level;
+ box(r.x-5,r.y+4,r.w+12,r.h+3,4,'rgba(0,0,0,.36)');
+ box(r.x,r.y,r.w,r.h,4,dynamic?'#633b43':'#314955',dynamic?'#ff8b76':'#56737e',1.8);
+ box(r.x+1,r.y+1,r.w-2,r.h-7,4,dynamic?'#ad635f':'#728b93');
+ ctx.fillStyle=dynamic?'#74444b':'#435965';ctx.fillRect(r.x+5,r.y+6,r.w-10,r.h-17);
+ for(let y=r.y+19;y<r.y+r.h-14;y+=47){line(r.x+7,y,r.x+r.w-7,y,'rgba(6,23,31,.27)',2);bolt(r.x+8,y+7,'#78969f')}
+ if(r.h>55){stripes(r.x+1,r.y+2,r.w-2,11,rgba(dynamic?'red':l.accent,.75),'#122a36',14);stripes(r.x+1,r.y+r.h-12,r.w-2,10,rgba(dynamic?'red':l.accent,.75),'#122a36',14)}
+}
+function portalFrame(x,y,col='mint',labelText=''){
+ const hc=160;box(x-2,y-hc/2-7,40,12,4,'#102733',rgba(col,.82),1.5);box(x-2,y+hc/2-4,40,12,4,'#102733',rgba(col,.82),1.5);
+ line(x+8,y-hc/2+5,x+8,y+hc/2-4,rgba(col,.25),4);
+ line(x+28,y-hc/2+5,x+28,y+hc/2-4,rgba(col,.25),4);
+ for(let i=-1;i<=1;i++)circ(x+20,y+144/2+i*3,2,rgba(col,.75));
+ if(labelText)label(labelText,x+20,y-95,11,colors.muted,700);
+}
+function signs(){
+ for(const s of game.level.signs){const k=s.color,w=Math.min(286,Math.max(164,s.label.length*9.5+22));const h=s.sub?54:33;
+  box(s.x-w/2,s.y-h/2+4,w,h,7,'rgba(0,0,0,.29)');box(s.x-w/2,s.y-h/2,w,h,7,'#101f2a',rgba(k,.44),1.6);line(s.x-w/2+3,s.y-h/2+5,s.x-w/2+3,s.y+h/2-5,color(k),3);
+  label(s.label,s.x,s.y-(s.sub?9:0),17,color(k),900,'center',w-19);
+  if(s.sub)label(s.sub,s.x,s.y+13,13,colors.muted,600,'center',w-18);
+  bolt(s.x+w/2-7,s.y-h/2+7,rgba(k,.60));bolt(s.x+w/2-7,s.y+h/2-7,rgba(k,.60));
+ }
+}
+function drawCheckpoint(){
+ const x=114,y=M;const t=game.anim;
+ shadow(x,y+21,38,12);circ(x,y,36,rgba('mint',.13),rgba('mint',.65),3);
+ ctx.save();ctx.translate(x,y);ctx.rotate(t*.42);for(let a=0;a<4;a++){ctx.rotate(Math.PI/2);line(30,-7,30,7,color('mint'),3)}ctx.restore();
+ circ(x,y,25,'#173c3d',rgba('mint',.8),1.5);label('✓',x,y+1,29,color('mint'),900);
+ pill(69,y-76,90,25,'СТАРТ','mint',14);label('ЧЕКПОИНТ',x,y+63,12,colors.muted,700);
+}
+function drawExit(){
+ const x=1490,y=M;shadow(x,y+34,43,13);box(x-39,y-64,78,128,12,'#071824',rgba('mint',.85),3);box(x-28,y-48,56,94,5,'#184342');
+ for(let i=0;i<4;i++)line(x-22,y-38+i*22,x+22,y-38+i*22,rgba('mint',.20),2);
+ box(x+15,y-4,6,9,2,colors.gold);arrow(x-16,y,0,colors.mint,28);
+ box(x-48,y-92,96,23,5,color('mint'));label(game.idx===levels.length-1?'ФИНИШ':'ВЫХОД',x,y-80,15,'#12302f',900);
+}
+function robot(x,y,t,col='mint',ghost=false,move=0){
+ ctx.save();ctx.translate(x,y);
+ if(ghost)ctx.globalAlpha=.52;
+ const c=color(col),sway=move>5?Math.sin(t*16)*4:0;
+ shadow(0,20,25,10);
+ // A tiny doomed clerk: two boots, blue uniform, large porcelain helmet.
+ box(-14,-1+sway,10,26,4,'#102633',c,1.3);box(4,-1-sway,10,26,4,'#102633',c,1.3);
+ box(-18,-5,36,23,7,'#406274','#a1bac3',1.8);
+ poly([[-4,3],[4,3],[7,15],[0,20],[-7,15]],c);
+ box(-22,-7,9,17,4,'#648799','#b0c6ce',1.2);box(13,-7,9,17,4,'#648799','#b0c6ce',1.2);
+ box(-20,-29,40,31,9,'#f1e7c7','#abb7b0',2);
+ box(-16,-25,32,19,6,'#16313a','#324f56',1.5);
+ const fx=(game.face?.x||0)*2;
+ circ(-6+fx,-15,3.8,c);circ(6+fx,-15,3.8,c);line(-4,-9,4,-9,rgba(col,.75),1.3);
+ box(-12,-34,24,7,3,'#127a81',c,1.6);circ(0,-35,2.4,c);
+ if(game.state.paint&&!ghost){circ(15,-25,7,'#ffd36d','#674f30',2);label('!',15,-25,10,'#362f20',900)}
+ if(game.input.action&&!ghost){circ(26,-8,12,'#233a48',c,2);label('П',26,-8,11,c,900)}
+ ctx.restore();
+}
+function drawObject(o,oi){
+ const g=game,s=g.state,k=o.color,c=color(k),t=game.anim;let x=o.x,y=o.y;
+ if(o.type==='vacuum'&&s.vac){x=s.vac.x;y=s.vac.y}
+ if(o.type==='slidingDoor'){
+   if(s.doorDone)x=565;else if(s.lunge)x=810-245*clamp((s.lunge-.10)/.60,0,1);
+ }
+ if(o.type==='coin'&&s.coins&&s.coins[oi])return;
+ ctx.save();ctx.translate(x,y);
+ const objLabel=(yy=50,size=15)=>{if(o.label)label(o.label,0,yy,size,c,900,'center',174)};
+ switch(o.type){
+ case 'button':{
+   const rr=o.mini?21:34;shadow(0,13,rr+5,10);box(-rr-8,-rr-8,rr*2+16,rr*2+16,9,'#152c36',c,2);bolt(-rr-2,-rr-2,c);bolt(rr+2,rr+2,c);
+   circ(0,0,rr+1,'#0c1820','#426273',2);circ(0,-2,rr,c,'#10242c',1.4);circ(0,-4,rr*.75,rgba(k,.45),'rgba(255,255,255,.25)',2);
+   label('П',0,-2,rr*.77,'#0e2931',900);objLabel(rr+23,15);break;
+ }
+ case 'reader':{
+   shadow(0,22,32,10);box(-25,-26,50,51,9,'#122733',c,2);
+   box(-16,-15,32,12,4,rgba(k,.32),rgba(k,.9),1.2);line(-11,5,11,5,c,3);line(-9,12,9,12,rgba(k,.5),2);
+   if(s.scan){const a=Math.min(1,s.scan/1.35);box(-24,-34,48,5,2,'#395562');box(-24,-34,48*a,5,2,color('green'))}
+   if(s.open)circ(20,-19,7,color('green'),'#182e3e',1.4);objLabel(41,13);break;
+ }
+ case 'portal':{
+   const rr=o.r||55;shadow(0,20,rr,13);circ(0,0,rr,'#160d35',c,3);circ(0,0,rr-8,rgba(k,.18),rgba(k,.74),2);circ(0,0,rr-23,'#0c1423',rgba(k,.45),1.5);
+   ctx.rotate(t*.7);for(let i=0;i<8;i++){ctx.rotate(Math.PI/4);line(rr-6,-6,rr-6,6,c,4)}ctx.rotate(-t*.7);
+   arrow(-1,0,0,c,43);objLabel(rr+18,15);break;
+ }
+ case 'camera':{
+   shadow(0,20,41,12);box(-46,-22,92,46,8,'#304b59','#7796a1',2);box(-32,-32,41,15,4,'#213541','#7796a1',1.5);
+   circ(5,1,25,'#142433',c,2.5);circ(5,1,16,'#466674','#182b35',2);circ(9,-5,6,'#c7e9ef');
+   box(27,-15,11,10,2,s.shot?'#6c7f87':colors.gold);objLabel(37,13);
+   if(s.count>0)pill(-42,45,84,34,s.count.toFixed(1)+' с','red',21);break;
+ }
+ case 'bench':{
+   shadow(0,13,51,12);box(-56,-16,112,31,5,'#9b7958','#d8b287',2);line(-49,-6,49,-6,'#674c3e',2);line(-49,3,49,3,'#674c3e',2);box(-48,15,8,15,3,'#172a33');box(40,15,8,15,3,'#172a33');objLabel(43,13);break;
+ }
+ case 'arrow':{
+   arrow(0,0,o.angle||0,c,46);if(o.label)objLabel(34,12);break;
+ }
+ case 'guard':{
+   shadow(0,23,43,13);box(-37,5,74,28,5,'#2d4d5e','#6e8d98',2);box(-24,-9,48,29,8,'#1c344f','#91a3bd',1.5);
+   circ(0,-24,24,'#edc3a0','#523e54',2);box(-26,-47,52,16,5,'#273b59','#7d9bb2',1.5);box(-19,-34,38,7,2,'#1a283a');line(-13,-22,-5,-22,'#674a49',3);line(7,-22,15,-22,'#674a49',3);circ(1,-11,3,'#774e46');
+   label('Z',26,-42+Math.sin(t*2)*4,19,c,800);label('z',40,-57+Math.sin(t*2)*4,15,c,700);objLabel(46,14);break;
+ }
+ case 'fakedoor':{
+   shadow(0,25,45,11);box(-40,-49,80,98,8,'#153f3d',c,3);box(-29,-38,58,77,5,'#28634f',rgba(k,.7),1.5);arrow(-8,-8,0,c,23);box(17,11,6,9,2,colors.gold);objLabel(65,13);break;
+ }
+ case 'slidingDoor':{
+   shadow(0,56,29,10);box(-17,-75,34,150,6,s.doorDone?'#345865':'#3b5f6c',c,2);for(let yy=-60;yy<70;yy+=20)line(-10,yy,10,yy,rgba(k,.45),2);circ(-4,1,4,c);circ(4,1,4,c);label('︶',0,11,16,c,900);if(s.lunge)for(let i=1;i<4;i++)line(i*12,-45,i*12+6,-45,rgba(k,.65/i),3);objLabel(88,13);break;
+ }
+ case 'copy':{
+   shadow(0,15,49,13);box(-43,-32,86,66,8,'#203346',c,2);box(-30,-20,60,31,5,'#0c1a2e',rgba(k,.8),1.7);label('▧',0,-4,25,c,700);box(-27,20,54,10,3,'#a1afca');line(-20,25,20,25,'#25344a',2);objLabel(47,14);break;
+ }
+ case 'checkpoint':{
+   circ(0,0,32,rgba(k,.17),c,3);circ(0,0,24,'#183b36',c,1.5);label('✓',0,0,31,c,900);break;
+ }
+ case 'paint':{
+   shadow(0,17,30,9);box(-29,-25,58,50,7,'#9a7150',c,2);box(-18,-37,36,19,5,'#6d5645',c,1.5);label('✦',0,0,32,'#f5cb6b',900);break;
+ }
+ case 'wash':{
+   shadow(0,24,29,8);box(-26,-32,52,64,7,'#1b4e59',c,2);line(-18,-19,5,-19,c,4);line(5,-19,5,-4,c,4);for(let i=0;i<5;i++){line(-12+i*7,4+Math.sin(t*8+i)*5,-8+i*7,15+Math.sin(t*8+i)*5,c,3)}break;
+ }
+ case 'clock':{
+   shadow(0,30,42,11);box(-44,-36,88,72,8,'#1a2b3a',c,2);let phase=g.roomTime%4.5,num=phase<3?Math.ceil(3-phase):0;label(String(num).padStart(2,'0'),0,-5,44,num===0?colors.red:c,900);label(num===0?'НОЛЬ':'СЕК',0,23,13,colors.muted,800);objLabel(50,13);break;
+ }
+ case 'hint':{
+   circ(0,0,36,rgba(k,.20),c,3);label('?',0,-3,44,c,900);break;
+ }
+ case 'vacuum':{
+   shadow(0,12,39,13);circ(0,0,33,'#315269',s.vacAlert?colors.red:c,3);circ(0,0,23,'#172c3c','#608395',2);
+   ctx.save();ctx.rotate(t*(s.vacAlert?10:2));for(let i=0;i<3;i++){ctx.rotate(Math.PI*2/3);line(0,0,22,0,'#83a0af',4)}ctx.restore();circ(0,0,5,s.vacAlert?colors.red:c);circ(-12,-18,4,'#9ab9c5');circ(12,-18,4,'#9ab9c5');objLabel(45,12);break;
+ }
+ case 'coin':{
+   ctx.scale(.68+.32*Math.abs(Math.cos(t*2+oi)),1);shadow(0,22,26,7);circ(0,0,25,'#b67c39',colors.gold,3);circ(0,0,18,'#e7ad54','#ffe2a0',2);label('★',0,0,25,'#7b542c',900);break;
+ }
+ case 'trophy':{
+   shadow(0,21,30,8);box(-25,22,50,10,4,'#9e7b44',c,1.5);box(-6,3,12,21,2,c);poly([[-27,-30],[27,-30],[20,-8],[9,4],[-9,4],[-20,-8]],c,'#9f753a',2);
+   ctx.beginPath();ctx.arc(-25,-19,12,Math.PI*.42,Math.PI*1.6);ctx.strokeStyle=c;ctx.lineWidth=5;ctx.stroke();ctx.beginPath();ctx.arc(25,-19,12,-Math.PI*.6,Math.PI*.56);ctx.stroke();label('★',0,-17,23,'#76552d',900);break;
+ }
+ default:circ(0,0,22,rgba(k,.3),c,2);label('!',0,0,29,c,900);objLabel(35)
+ }
+ ctx.restore();
+}
+function deathFX(){
+ const l=game.lastDeath;
+ if(l&&l.idx===game.idx){const k=Math.max(0,1-l.age/8),x=l.x,y=l.y;
+   if(k>.02){circ(x,y,24,rgba('red',.08*k),rgba('red',.82*k),2.5);line(x-9,y-9,x+9,y+9,rgba('red',k),3);line(x+9,y-9,x-9,y+9,rgba('red',k),3);pill(clamp(x-68,66,1402),clamp(y+34,F.y+10,F.y+F.h-32),136,24,'ТУТ БЫЛ ТЫ','red',12)}
+ }
+ for(const e of game.effects){
+  if(e.type==='flash'){const a=Math.max(0,1-e.t/.35);if(a>0){ctx.fillStyle='rgba(255,243,210,'+(.35*a)+')';ctx.fillRect(F.x,F.y,F.w,F.h)}}
+  if(e.type==='death'){for(let i=0;i<22;i++){let theta=i*Math.PI*2/22+hash(i)*.4,dist=(45+hash(i+1)*88)*Math.min(e.t,1.2),x=e.x+Math.cos(theta)*dist,y=e.y+Math.sin(theta)*dist,alpha=1-e.t/1.6;box(x-4,y-4,8,8,2,'rgba(255,'+Math.round(104+hash(i)*135)+',110,'+Math.max(0,alpha)+')')}} 
+ }
+}
+function drawScene(){
+ const l=game.level,key=[l.id,l.id===4?!!game.input.action:false,l.id===6?!!game.state.shot:false,l.id===7?!!game.state.open:false,l.id===21?game.roomTime%4.5>=3:false].join('|');
+ if(key!==layerKey){layerKey=key;const main=ctx;ctx=sceneCtx;ctx.clearRect(0,0,W,H);drawFloor();
+  for(const z of l.zones)drawZone(z);
+  portalFrame(410,l.g1,l.accent);for(const y of l.gaps)portalFrame(799,y,l.accent);portalFrame(1195,l.g3,l.accent);
+  for(const r of l.walls)drawWall(r,false);drawExit();signs();ctx=main;
+ }
+ ctx.drawImage(sceneLayer,0,0);
+ if(l.dynamic)for(const r of l.dynamic(game))drawWall(r,true);
+ drawCheckpoint();
+ let ci=0;
+ for(const o of l.objects){drawObject(o,o.type==='coin'?ci++:0)}
+ if(l.id===15){for(let i=0;i<5;i++){const y=415+(i*50+game.anim*70)%250;arrow(697,y,Math.PI/2,rgba('cyan',.6),35)}}
+ if(l.id===16&&game.state.mirror){box(604,590,353,159,9,null,rgba('pink',.85),3);pill(649,558,175,29,'ОТРАЖЕНИЕ','pink',17)}
+ if(l.id===17&&game.state.echo)robot(game.state.echo.x,game.state.echo.y,game.anim,'violet',true,game.motion);
+ if(l.id===20){if(game.state.one)pill(592,310,116,24,'✓ ПРИНЯТО','green',13);if(game.state.two)pill(592,571,116,24,'✓ ПРИНЯТО','green',13)}
+ robot(game.p.x,game.p.y,game.anim,game.state.paint?'gold':'mint',false,game.motion);
+ deathFX();
+ if(game.respawn>0){circ(game.p.x,game.p.y,40+10*(game.respawn/.23),null,rgba('mint',game.respawn/.23),3)}
+}
+function drawFooter(){
+ const l=game.level;
+ box(24,806,1552,76,11,'#102534','#2a4353',2);
+ const last=game.lastDeath;
+ if(last&&last.idx===game.idx){
+   box(26,808,11,72,4,colors.red);label('ПРОТОКОЛ № '+String(game.deaths).padStart(3,'0'),49,826,13,colors.red,900,'left');
+   label(last.why,49,850,23,colors.ink,800,'left',1090);label(last.tip,49,872,16,colors.muted,600,'left',1110);
+   pill(1218,820,330,49,'ЧЕКПОИНТ АКТИВЕН','mint',20);
+ }else{
+   box(26,808,10,72,4,color(l.accent));label('РЕКОМЕНДАЦИЯ БЮРО',47,827,13,color(l.accent),900,'left');
+   label(l.briefing,47,853,24,colors.ink,800,'left',1030);
+   if(game.messageTime>0)label(game.message,47,875,14,color(l.accent),700,'left',1050);
+   else label('WASD / СТРЕЛКИ — ходьба    ПРОБЕЛ — действие    R — перезапуск',47,875,14,colors.muted,600,'left',1050);
+   pill(1194,820,360,49,'НЕ ВЕРЬ ВСЕМУ, ЧТО ЧИТАЕШЬ',l.accent,17);
+ }
+}
+function stamp(x,y,text,angle=-.12,colour='red'){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);box(-162,-50,324,100,10,null,color(colour),6);box(-152,-40,304,80,5,null,rgba(colour,.65),2);label(text,0,0,35,color(colour),900,'center',285);ctx.restore()
+}
+function titleArt(){
+ ctx.save();ctx.translate(1160,456);
+ const g=ctx.createRadialGradient(0,0,0,0,0,320);g.addColorStop(0,'rgba(87,224,182,.15)');g.addColorStop(1,'rgba(87,224,182,0)');ctx.fillStyle=g;ctx.fillRect(-350,-350,700,700);
+ ctx.save();ctx.rotate(-.07);box(-233,-277,466,554,21,'#041018');box(-233,-290,466,554,21,'#d9d4b8','#f8f2d6',3);
+ box(-209,-266,418,506,9,'#eee8c9','#adad98',2);line(-185,-208,185,-208,'#989d89',2);line(-185,148,185,148,'#989d89',2);
+ label('ЛИЧНОЕ ДЕЛО',0,-232,29,'#233c3c',900);label('ОБЪЕКТ № 000',0,-180,17,'#516966',700);
+ // Dossier portrait and approval seal.
+ box(-132,-143,264,228,16,'#173440','#64848d',3);
+ for(let i=0;i<6;i++)line(-120,-120+i*36,120,-120+i*36,'#294c58',1.4);
+ ctx.save();ctx.translate(0,-24);ctx.scale(3.55,3.55);robot(0,0,game.anim,'mint',false,15);ctx.restore();
+ label('ЗАЯВИТЕЛЬ: ТЫ',0,114,21,'#233c3c',900);label('ПРИГОДЕН?  ПРОВЕРИМ',0,174,16,'#526765',700);
+ ctx.restore();stamp(92,151,'ПОДОЗРИТЕЛЬНО',-.10,'red');
+ box(-203,-318,406,30,6,'#163746',colors.mint,2);label('26 КАБИНЕТОВ • НИ ОДНОГО ГАРАНТИЙНОГО',0,-302,14,colors.mint,900,'center',386);
+ ctx.restore();
+}
+function title(){
+ ctx.fillStyle=colors.bg;ctx.fillRect(0,0,W,H);
+ const g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1b3946');g.addColorStop(.6,'#0e2031');g.addColorStop(1,'#0a1422');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(let x=0;x<W;x+=48)line(x,0,x,H,'rgba(119,185,190,.045)',1);
+ for(let y=0;y<H;y+=48)line(0,y,W,y,'rgba(119,185,190,.045)',1);
+ stripes(0,0,W,13,'#719a9d','#142d39',38);stripes(0,H-15,W,15,'#719a9d','#142d39',38);
+ box(74,54,49,49,9,colors.mint);poly([[86,65],[110,65],[110,72],[96,72],[96,90],[86,90]],'#132b36');poly([[101,79],[110,79],[110,93],[101,93]],'#132b36');
+ label('ВЕДОМСТВО ПРОТИВ ЧЕЛОВЕЧЕСКОЙ ЛОГИКИ',139,80,17,colors.mint,900,'left');
+ pill(1250,50,290,42,'СМЕРТЕЙ  000','red',21);
+ label('БЮРО:',75,237,112,colors.ink,900,'left');label('БЕЗОПАСНО™',70,358,102,colors.mint,900,'left',810);
+ label('ИГРА, КОТОРАЯ ВРЁТ ТЕБЕ В ЛИЦО',80,428,23,colors.gold,900,'left');
+ textLines('Твоя задача — пройти 26 кабинетов и сохранить хотя бы немного достоинства. Подсказки бюро абсолютно ненадёжны.',80,500,680,27,colors.ink,600,'left',34);
+ button(80,590,500,77,'НАЧАТЬ ПРОВЕРКУ  →',start,'mint',29);
+ label('ENTER или ПРОБЕЛ',80,691,17,colors.muted,700,'left');
+ button(80,726,210,47,muted?'ЗВУК: ВЫКЛ':'ЗВУК: ВКЛ',toggleMute,'neutral',18);button(306,726,230,47,'ПОЛНЫЙ ЭКРАН',fullscreen,'neutral',18);
+ label('WASD / СТРЕЛКИ — ходьба    ПРОБЕЛ — действие',80,812,19,colors.ink,700,'left',780);
+ label('R — перезапуск кабинета    ESC — пауза    M — звук',80,841,17,colors.muted,600,'left',780);
+ titleArt();
+}
+function win(){
+ ctx.fillStyle='#0a1e2b';ctx.fillRect(0,0,W,H);
+ const grad=ctx.createRadialGradient(800,450,0,800,450,820);grad.addColorStop(0,'#21493e');grad.addColorStop(1,'#0a1624');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+ for(let x=0;x<W;x+=52)line(x,0,x,H,'rgba(119,185,190,.05)',1);
+ for(let y=0;y<H;y+=52)line(0,y,W,y,'rgba(119,185,190,.05)',1);
+ for(let i=0;i<90;i++){const x=hash(i+8)*W,y=(hash(i+400)*H+game.anim*(14+hash(i+11)*40))%H;ctx.save();ctx.translate(x,y);ctx.rotate(hash(i)*6.28+game.anim*.5);box(-4,-7,8,14,2,rgba(['mint','gold','pink','cyan'][i%4],.5));ctx.restore()}
+ box(326,91,948,670,20,'#0e2634',colors.mint,3);
+ label('БЮРО: БЕЗОПАСНО™',800,126,21,colors.mint,900);pill(609,159,382,44,'ПОДЛИННЫЙ ФИНАЛ — НЕ ЛОВУШКА','gold',20);
+ label('ТЫ УВОЛИЛСЯ!',800,269,79,colors.ink,900);
+ label('По собственному желанию. Наконец-то.',800,333,28,colors.muted,700);
+ box(399,381,380,165,11,'#172d3a','#91585b',2);label('СМЕРТЕЙ',589,411,21,colors.red,900);label(String(game.deaths),589,486,89,colors.red,900,'center',310);
+ box(821,381,380,165,11,'#172d3a','#65958d',2);label('ВРЕМЯ',1011,411,21,colors.mint,900);label(fmtTime(game.totalTime),1011,486,72,colors.mint,900,'center',310);
+ let verdict=game.deaths===0?'Бюро возмущено: вы знали всё заранее.':game.deaths<15?'Сомнительно отличная выносливость.':game.deaths<40?'Вас хорошо помнят все кабинеты.':'Мы уже открыли отдел имени ваших смертей.';
+ label(verdict,800,591,26,colors.ink,800,'center',830);
+ button(541,634,518,68,'ПРОЙТИ ЕЩЁ РАЗ',start,'mint',24);
+ stamp(1190,718,'ГОДЕН',-.12,'gold');label('Выход из окна — обычным способом.',800,815,19,colors.muted,600);
+}
+function pauseOverlay(){
+ ctx.fillStyle='rgba(4,12,20,.78)';ctx.fillRect(0,133,W,H-133);
+ box(477,291,646,310,18,'#112a39',colors.mint,3);label('ПЕРЕРЫВ',800,354,56,colors.ink,900);label('И это, к счастью, настоящая пауза.',800,414,21,colors.muted,600);
+ button(565,459,470,69,'ПРОДОЛЖИТЬ',togglePause,'mint',27);label('ESC или ENTER',800,559,17,colors.muted,600);
+}
+function render(){
+ clicks.length=0;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);
+ if(game.mode==='title')title();else if(game.mode==='win')win();else{drawHeader();drawScene();drawFooter();if(paused)pauseOverlay()}
+ if(flash>0){ctx.fillStyle='rgba(255,89,76,'+(flash/.16*.11)+')';ctx.fillRect(0,0,W,H)}
+ canvas.style.cursor=clicks.some(b=>pointer.x>b.x&&pointer.x<b.x+b.w&&pointer.y>b.y&&pointer.y<b.y+b.h)?'pointer':'default';
+}
+function loop(ms){
+ if(!last)last=ms;const elapsed=Math.min(.25,(ms-last)/1000);last=ms;acc+=elapsed;flash=Math.max(0,flash-elapsed);
+ while(acc>=1/120){let inp=inputs();if(!paused)game.step(1/120,inp);pressed=false;pointerMoved=false;acc-=1/120;if(game.mode==='play'&&!paused){if(game.motion>35){foot+=1/120;if(foot>.24){foot=0;sound('step')}}else foot=.15}}
+ frame++;render();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);canvas.focus();
+})(globalThis);
+
+</script>
+</body>
+</html>
